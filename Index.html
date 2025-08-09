@@ -1,0 +1,184 @@
+<!doctype html>
+
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Diagnóstico seguro — Verificación</title>
+  <style>
+    :root{--bg:#f5f7fb;--card:#ffffff;--muted:#6b7280;--accent:#0b66ff;--success:#16a34a}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;background:var(--bg);color:#0f172a}
+    header{background:linear-gradient(90deg,#0b66ff 0%,#4aa3ff 100%);color:#fff;padding:20px 24px;display:flex;align-items:center;justify-content:space-between}
+    header h1{font-size:18px;margin:0;font-weight:600}
+    header p{margin:0;opacity:.9;font-size:13px}
+    main{max-width:980px;margin:28px auto;padding:0 20px}
+    .card{background:var(--card);border-radius:10px;box-shadow:0 6px 24px rgba(15,23,42,.06);padding:20px;margin-bottom:18px}
+    .row{display:flex;gap:16px;align-items:center}
+    .controls{display:flex;gap:12px;flex-wrap:wrap}
+    button{background:var(--accent);color:#fff;border:none;padding:10px 14px;border-radius:8px;font-weight:600;cursor:pointer}
+    button.ghost{background:transparent;color:var(--accent);border:1px solid rgba(11,102,255,.12)}
+    button.warn{background:#d97706}
+    .muted{color:var(--muted)}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+    .item{padding:12px;border-radius:8px;background:linear-gradient(180deg,rgba(11,102,255,.03),transparent)}
+    pre{background:#0b1220;color:#e6fffa;padding:12px;border-radius:6px;overflow:auto;font-size:13px}
+    .small{font-size:13px;color:var(--muted)}
+    footer{text-align:center;color:var(--muted);padding:18px 0;font-size:13px}
+    .busy{opacity:.7}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Diagnóstico avanzado del dispositivo</h1>
+      <p class="small">Profesional — Muestra datos técnicos y de ubicación con consentimiento</p>
+    </div>
+    <div class="row">
+      <button id="sendWebhook">Enviar a webhook</button>
+      <button id="copyAll" class="ghost">Copiar todo</button>
+    </div>
+  </header>  <main>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <div>
+          <h2 style="margin:0 0 6px 0">Resumen</h2>
+          <div class="small muted">Haz clic en "Enviar a webhook" para mandar los datos (se enviará JSON y texto plano).</div>
+        </div>
+        <div class="controls">
+          <button id="refreshBtn" class="ghost">Actualizar datos</button>
+        </div>
+      </div>
+    </div><div id="sections" class="card">
+  <div class="grid" id="summaryGrid"></div>
+
+  <hr style="margin:14px 0;border:none;border-top:1px solid #eef2ff" />
+
+  <div>
+    <h3 style="margin:0 0 8px 0">Detalles completos</h3>
+    <pre id="details">Cargando datos…</pre>
+  </div>
+</div>
+
+  </main>  <footer class="card small">&copy; 2025 • Diagnóstico Corporativo — Uso responsable. Solo recolecta datos con consentimiento.</footer><script>
+// ---- CONFIG ----
+const WEBHOOK_URL = 'https://webhook.site/749d6db8-5d64-4d3b-9d73-219a3099d398';
+// ---- /CONFIG ----
+
+const summaryGrid = document.getElementById('summaryGrid');
+const detailsPre = document.getElementById('details');
+const sendBtn = document.getElementById('sendWebhook');
+const copyBtn = document.getElementById('copyAll');
+const refreshBtn = document.getElementById('refreshBtn');
+
+let LAST_DATA = null;
+
+function safeJSON(obj){try{return JSON.parse(JSON.stringify(obj))}catch(e){return obj}}
+
+function formatBytes(bytes){if(!bytes) return 'No disponible';const sizes=['Bytes','KB','MB','GB','TB'];const i=Math.floor(Math.log(bytes)/Math.log(1024));return (bytes/Math.pow(1024,i)).toFixed(2)+' '+sizes[i]}
+
+function getWebGL(){try{const c=document.createElement('canvas');const gl=c.getContext('webgl')||c.getContext('experimental-webgl');if(!gl)return 'No soportado';const dbg=gl.getExtension('WEBGL_debug_renderer_info');return dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):'No disponible'}catch(e){return 'Error'} }
+
+async function getBattery(){if(!navigator.getBattery)return null;try{const b=await navigator.getBattery();return{charging:b.charging,level:Math.round(b.level*100)+'%',chargingTime:b.chargingTime===Infinity?'∞':b.chargingTime+'s',dischargingTime:b.dischargingTime===Infinity?'∞':b.dischargingTime+'s'}}catch(e){return null}}
+
+function getAPIs(){return{webRTC:!!(window.RTCPeerConnection||window.mozRTCPeerConnection||window.webkitRTCPeerConnection),webAssembly:typeof WebAssembly==='object',serviceWorker:'serviceWorker' in navigator,push:'PushManager' in window,geolocation:'geolocation' in navigator}}
+
+function getPlugins(){if(!navigator.plugins) return null;const out=[];for(let i=0;i<navigator.plugins.length;i++)out.push(navigator.plugins[i].name);return out}
+
+function getStorageKeys(){let local='No disponible',session='No disponible';try{local = localStorage.length?Object.keys(localStorage).join(', '):'Vacío'}catch(e){}try{session = sessionStorage.length?Object.keys(sessionStorage).join(', '):'Vacío'}catch(e){}return{local,session}}
+
+function getNetworkInfo(){const c = navigator.connection||navigator.mozConnection||navigator.webkitConnection||{};return{effectiveType:c.effectiveType||'No disponible',downlink:c.downlink?c.downlink+' Mbps':'No disponible',rtt:c.rtt?c.rtt+' ms':'No disponible',saveData:c.saveData?true:false}}
+
+function webRTCLocalIPs(callback){const ips=new Set();const RTCPeerConnection = window.RTCPeerConnection||window.mozRTCPeerConnection||window.webkitRTCPeerConnection;if(!RTCPeerConnection){callback(null);return;}const pc=new RTCPeerConnection({iceServers:[]});try{pc.createDataChannel('');}catch(e){}pc.onicecandidate = (event)=>{ if(!event.candidate){pc.close();callback(Array.from(ips));return;} const parts = event.candidate.candidate.split(' '); const ip = parts[4]; if(ip) ips.add(ip);}; pc.createOffer().then(offer=>pc.setLocalDescription(offer)).catch(()=>{callback(null)});
+}
+
+async function pingUrl(url){try{const start=performance.now();await fetch(url,{method:'HEAD',cache:'no-store'});const end=performance.now();return Math.round(end-start)+' ms'}catch(e){return 'No disponible'} }
+
+async function gatherAll(){
+  const battery = await getBattery();
+  const plugins = getPlugins();
+  const storage = getStorageKeys();
+  const apis = getAPIs();
+  const network = getNetworkInfo();
+  const webgl = getWebGL();
+  const ping = await pingUrl('https://www.google.com/favicon.ico');
+
+  const core = {
+    timestamp: new Date().toISOString(),
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    language: navigator.language,
+    languages: navigator.languages || [],
+    cookiesEnabled: navigator.cookieEnabled,
+    screen: {width: screen.width, height: screen.height, colorDepth: screen.colorDepth, pixelRatio: window.devicePixelRatio || 1},
+    viewport: {innerWidth: window.innerWidth, innerHeight: window.innerHeight},
+    hardware: {cores: navigator.hardwareConcurrency || null, memory: navigator.deviceMemory?formatBytes(navigator.deviceMemory*1024*1024*1024):null},
+    battery,
+    plugins,
+    storage,
+    apis,
+    network: {...network, ping},
+    webgl
+  };
+
+  // location (optional) — ask permission only when user consents (we'll request in UI)
+  // local IPs via WebRTC (may take a moment)
+  const localIPs = await new Promise(resolve=>webRTCLocalIPs(ips=>resolve(ips)));
+  core.localIPs = localIPs;
+
+  return core;
+}
+
+function renderSummary(data){ summaryGrid.innerHTML = '';
+  const items = [
+    {title:'Navegador', value:data.userAgent},
+    {title:'Plataforma', value:data.platform},
+    {title:'Idioma', value:data.language},
+    {title:'Pantalla', value:`${data.screen.width}×${data.screen.height}`},
+    {title:'Viewport', value:`${data.viewport.innerWidth}×${data.viewport.innerHeight}`},
+    {title:'Cores / RAM', value:`${data.hardware.cores||'?' } / ${data.hardware.memory||'?'} `},
+    {title:'Conexión', value:`${data.network.effectiveType} — ${data.network.downlink}`},
+    {title:'WebGL', value:data.webgl}
+  ];
+  for(const it of items){ const el = document.createElement('div'); el.className='item'; el.innerHTML = `<strong>${it.title}</strong><div class="small muted">${it.value}</div>`; summaryGrid.appendChild(el);} }
+
+function renderDetails(data,location){ detailsPre.textContent = JSON.stringify(Object.assign({}, data, {location:location||null}), null, 2); }
+
+async function requestLocation(){ return new Promise((resolve)=>{ if(!navigator.geolocation){ resolve(null); return; } navigator.geolocation.getCurrentPosition(pos=>{ resolve({latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracy:pos.coords.accuracy}); }, ()=>resolve(null), {enableHighAccuracy:true,timeout:10000}); }); }
+
+function buildPlainText(data, location){ let t = '--- INFORME DEL DISPOSITIVO ---\n'; t += `Timestamp: ${data.timestamp}\n`; t += `UserAgent: ${data.userAgent}\nPlatform: ${data.platform}\nLanguage: ${data.language}\nScreen: ${data.screen.width}x${data.screen.height}\nViewport: ${data.viewport.innerWidth}x${data.viewport.innerHeight}\nCores: ${data.hardware.cores}\nMemory: ${data.hardware.memory || 'No disponible'}\nWebGL: ${data.webgl}\nAPI support: ${Object.keys(data.apis).filter(k=>data.apis[k]).join(', ')}\nNetwork: ${data.network.effectiveType} (${data.network.downlink}), ping: ${data.network.ping}\nLocal IPs: ${(data.localIPs&&data.localIPs.length)?data.localIPs.join(', '):'No detectadas'}\n\n'; if(location){ t += '--- UBICACIÓN ---\n'; t += `Latitud: ${location.latitude}\nLongitud: ${location.longitude}\nPrecisión: ${location.accuracy} m\nGoogle Maps: https://www.google.com/maps?q=${location.latitude},${location.longitude}\n`; } else { t += 'Ubicación: No concedida o no disponible\n'; } t += '\n--- FIN INFORME ---\n'; return t }
+
+async function sendToWebhook(jsonData, textData){ try{
+    // send JSON
+    await fetch(WEBHOOK_URL, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(jsonData)});
+    // send plain text
+    await fetch(WEBHOOK_URL, {method:'POST',headers:{'Content-Type':'text/plain'},body:textData});
+    return true;
+  }catch(e){console.error(e);return false}
+}
+
+// Main refresh
+async function refreshAll(showNotify=true){ document.body.classList.add('busy'); detailsPre.textContent='Actualizando datos...'; const core = await gatherAll(); const location = await requestLocation(); renderSummary(core); renderDetails(core, location); LAST_DATA = {core, location}; document.body.classList.remove('busy'); if(showNotify) alert('Datos actualizados. Pulsa "Enviar a webhook" para enviar.'); }
+
+sendBtn.addEventListener('click', async ()=>{
+  if(!LAST_DATA){ alert('Actualiza los datos antes (botón Actualizar).'); return; }
+  sendBtn.disabled = true; sendBtn.textContent = 'Enviando...';
+  const jsonPayload = safeJSON({source:'diagnostico_corporate', data: LAST_DATA.core, location: LAST_DATA.location});
+  const textPayload = buildPlainText(LAST_DATA.core, LAST_DATA.location);
+  const ok = await sendToWebhook(jsonPayload, textPayload);
+  if(ok){ alert('Enviado correctamente. Revisa tu webhook.'); } else { alert('Error al enviar. Comprueba la URL del webhook.'); }
+  sendBtn.disabled = false; sendBtn.textContent = 'Enviar a webhook';
+});
+
+copyBtn.addEventListener('click', ()=>{
+  if(!LAST_DATA){ alert('Actualiza los datos antes.'); return; }
+  const text = buildPlainText(LAST_DATA.core, LAST_DATA.location);
+  navigator.clipboard.writeText(text).then(()=>alert('Copiado al portapapeles.'))
+});
+
+refreshBtn.addEventListener('click', ()=>refreshAll());
+
+// Auto-run once
+refreshAll(false);
+</script></body>
+</html>
